@@ -2,9 +2,10 @@
 # docker compose --profile test run --rm tests        -> full pytest suite (spawns its own replicas)
 # docker compose --profile harness run --rm harness   -> 5,000-checkout DoD run with kill -9 of api2
 
+# Every app service builds from the same Dockerfile. No shared `image:` tag on purpose: parallel
+# builds writing one tag collide ("image already exists"); per-service images share cached layers.
 x-api: &api
   build: .
-  image: inventory-allocation:latest
   init: true                       # tini as PID 1, so the API process can really receive kill -9
   restart: unless-stopped          # a self-inflicted kill -9 (fault injection) comes back as "R1 after restart"
   environment: &api-env
@@ -41,7 +42,6 @@ services:
     volumes: ["pgdata:/var/lib/postgresql/data"]
 
   payment:
-    image: inventory-allocation:latest
     build: .
     command: ["uvicorn", "payment_mock.main:app", "--host", "0.0.0.0", "--port", "9000", "--timeout-keep-alive", "30"]
     environment:
@@ -51,7 +51,6 @@ services:
     ports: ["9000:9000"]
 
   seed:  # migrate + seed the flash-sale catalogue once, before the replicas start
-    image: inventory-allocation:latest
     build: .
     command: ["python", "-m", "app.seed"]
     environment:
@@ -80,7 +79,6 @@ services:
 
   tests:
     profiles: ["test"]
-    image: inventory-allocation:latest
     build: .
     command: ["python", "-m", "pytest", "-q"]
     environment:
@@ -90,7 +88,6 @@ services:
 
   harness:
     profiles: ["harness"]
-    image: inventory-allocation:latest
     build: .
     command: >
       python -m harness.run_harness
