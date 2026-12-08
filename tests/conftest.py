@@ -23,7 +23,7 @@ BASE_DSN = os.getenv("TEST_DATABASE_ADMIN_URL", "postgresql://postgres:postgres@
 TEST_DB = os.getenv("TEST_DATABASE_NAME", "inventory_test")
 DSN = BASE_DSN.rsplit("/", 1)[0] + "/" + TEST_DB
 PAY_PORT, R1_PORT, R2_PORT = 19000, 18001, 18002
-HOLD_TTL = 3.0
+HOLD_TTL = float(os.getenv("TEST_HOLD_TTL", "3"))  # override to stress timing
 LEASE = 2.0
 
 ENV = {

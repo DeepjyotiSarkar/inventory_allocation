@@ -53,44 +53,47 @@ async def test_last_unit_race_one_checkout_per_replica(api):
     assert invariants(api)["ok"]
 
 
-async def test_reservation_storm_never_oversells(api):
+async def test_checkout_storm_never_oversells(api):
+    """300 concurrent multi-line checkouts across both replicas fighting for 120 units.
+
+    Uses checkouts (tok_ok) rather than bare reservations on purpose: sold units never expire,
+    so "units granted <= units that exist" is exact no matter how slow the machine is. (A
+    reservation storm that outlives the 3 s test TTL legitimately re-sells expired holds.)"""
     reset(api, fx.multi_sku(n_skus=3, per_node=10, nodes=4))  # 120 units
     rng = random.Random(5)
 
     async def one(c, i):
         lines = [{"sku": s, "qty": rng.randint(1, 3)} for s in rng.sample(["K0", "K1", "K2"], rng.randint(1, 2))]
-        r = await c.post(f"{api.url('r1' if i % 2 else 'r2')}/reservations", json={"lines": lines},
-                         headers={"Idempotency-Key": key()})
+        r = await c.post(f"{api.url('r1' if i % 2 else 'r2')}/checkout",
+                         json={"lines": lines, "payment_token": "tok_ok"}, headers={"Idempotency-Key": key()})
         return r.status_code, lines, r.json()
 
-    async with httpx.AsyncClient(timeout=60, limits=httpx.Limits(max_connections=200)) as c:
+    async with httpx.AsyncClient(timeout=120, limits=httpx.Limits(max_connections=200)) as c:
         results = await asyncio.gather(*(one(c, i) for i in range(300)))
-        assert {code for code, _, _ in results} <= {201, 409}
-        # Each granted reservation holds exactly what it asked for (holds may since have expired:
-        # the test TTL is 3 s, so we check each reservation's own hold ledger, not live totals).
-        granted = 0
-        for code, lines, body in results:
-            if code != 201:
-                continue
-            res = (await c.get(f"{api.url('r1')}/reservations/{body['reservation_id']}")).json()
-            assert sum(h["qty"] for h in res["holds"]) == sum(l["qty"] for l in lines)
-            granted += sum(l["qty"] for l in lines)
-    assert granted <= 120, "more units granted than exist online"
+    assert {code for code, _, _ in results} <= {201, 409}
+    sold_by_responses = sum(l["qty"] for code, lines, _ in results if code == 201 for l in lines)
+    for code, lines, body in results:  # every confirmed order shipped exactly what it asked for
+        if code == 201:
+            shipped = sum(l["qty"] for s in body["shipments"] for l in s["lines"])
+            assert shipped == sum(l["qty"] for l in lines)
+    sold = sum(stock(api, s)["totals"]["sold"] for s in ("K0", "K1", "K2"))
+    assert sold == sold_by_responses <= 120, "more units sold than exist"
     assert any(code == 409 for code, _, _ in results)  # demand (~600 units) exceeded supply
     inv = invariants(api)
     assert inv["ok"], inv["violations"]
 
 
 async def test_hot_sku_shards_exact_count_under_contention(api):
+    """200 concurrent 1-unit checkouts on one SKU sharded into 8 rows, 150 units: exactly 150 sell."""
     reset(api, fx.single("HOT", 150), shards_by_sku={"HOT": 8})
-    async with httpx.AsyncClient(timeout=60, limits=httpx.Limits(max_connections=200)) as c:
-        rs = await asyncio.gather(*(c.post(f"{api.url('r1' if i % 2 else 'r2')}/reservations",
-                                           json={"lines": [{"sku": "HOT", "qty": 1}]},
+    async with httpx.AsyncClient(timeout=120, limits=httpx.Limits(max_connections=200)) as c:
+        rs = await asyncio.gather(*(c.post(f"{api.url('r1' if i % 2 else 'r2')}/checkout",
+                                           json={"lines": [{"sku": "HOT", "qty": 1}], "payment_token": "tok_ok"},
                                            headers={"Idempotency-Key": key()}) for i in range(200)))
     codes = [r.status_code for r in rs]
     assert codes.count(201) == 150 and codes.count(409) == 50
-    t = stock(api, "HOT")["totals"]
-    assert t["reserved"] == 150 and stock(api, "HOT")["nodes"][0]["shards"] == 8
+    t = stock(api, "HOT")
+    assert t["totals"]["sold"] == 150 and t["totals"]["reserved"] == 0 and t["nodes"][0]["shards"] == 8
     assert invariants(api)["ok"]
 
 
