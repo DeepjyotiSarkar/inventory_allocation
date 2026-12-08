@@ -6,7 +6,7 @@ A TIMEOUT is a *real* unknown: the response is delayed past the client's timeout
 so the caller genuinely cannot tell from the timeout alone.
 
 Deterministic tokens for tests: tok_ok, tok_decline, tok_timeout_charged, tok_timeout_lost,
-tok_timeout_late, tok_slow_ok (approves after 1 s, inside the client timeout).
+tok_timeout_late, tok_slow_ok (approves after 0.6 s, inside the client timeout).
 
 Every operation is idempotent per key (the merchant's order_id). VOID writes a tombstone: if the
 charge never landed, it can never land afterwards. That is what lets the merchant turn
@@ -72,7 +72,7 @@ async def charge(body: ChargeIn):
         if outcome in ("tok_ok", "tok_timeout_charged"):
             ledger[key] = {"status": "CHARGED", "amount_minor": body.amount_minor}
     if outcome == "tok_slow_ok":
-        await asyncio.sleep(1.0)
+        await asyncio.sleep(0.6)
         async with locks[key]:
             ledger.setdefault(key, {"status": "CHARGED", "amount_minor": body.amount_minor})
             return _view(key)

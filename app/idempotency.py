@@ -62,10 +62,11 @@ async def lookup(pool: asyncpg.Pool, scope: str, key: str) -> Optional[asyncpg.R
 
 
 async def wait_for_result(pool: asyncpg.Pool, scope: str, key: str, req_hash: str, timeout_s: float,
-                          derive: Optional[Callable[[], Awaitable[Optional[tuple[int, dict]]]]] = None
-                          ) -> tuple[int, dict]:
+                          derive: Optional[Callable[[], Awaitable[Optional[tuple[int, dict]]]]] = None,
+                          replay: bool = True) -> tuple[int, dict]:
     """Return the stored result for (scope, key), waiting while the first call is in flight."""
-    metrics.inc("idempotent_replays")
+    if replay:
+        metrics.inc("idempotent_replays")
     loop = asyncio.get_running_loop()
     deadline = loop.time() + timeout_s
     delay = 0.02

@@ -95,7 +95,7 @@ class SagaEngine:
     async def checkout(self, key: str, body: dict, fault: Optional[str]) -> tuple[int, dict]:
         h = idem.request_hash(body)
         if await idem.lookup(self.pool, SCOPE, key):
-            return await self._result(key, h)
+            return await self._result(key, h, replay=True)
 
         if body.get("lines"):  # reject unknown SKUs synchronously, before creating a saga
             async with self.pool.acquire() as conn:
@@ -111,7 +111,7 @@ class SagaEngine:
                     order_id, key, body, body.get("payment_token") or "tok_random", self.replica, settings.lease_s)
                 await self._event(conn, order_id, 1, "ORDER_CREATED", None, "PENDING", {"request": body})
         except idem.Duplicate:
-            return await self._result(key, h)
+            return await self._result(key, h, replay=True)
 
         metrics.inc("checkouts_started")
         try:
@@ -123,7 +123,7 @@ class SagaEngine:
             metrics.inc("saga_foreground_errors")
         return await self._result(key, h)
 
-    async def _result(self, key: str, h: str) -> tuple[int, dict]:
+    async def _result(self, key: str, h: str, replay: bool = False) -> tuple[int, dict]:
         async def derive():
             async with self.pool.acquire() as conn:
                 oid = await conn.fetchval("SELECT order_id FROM orders WHERE idempotency_key=$1", key)
@@ -131,7 +131,7 @@ class SagaEngine:
             if view and view["state"] in REPORTABLE:
                 return HTTP_STATUS[view["state"]], view
             return None
-        return await idem.wait_for_result(self.pool, SCOPE, key, h, settings.replay_wait_s, derive)
+        return await idem.wait_for_result(self.pool, SCOPE, key, h, settings.replay_wait_s, derive, replay)
 
     # ------------------------------------------------------------ driver
     async def drive(self, ctx: Ctx, fault: Optional[str] = None) -> None:

@@ -28,7 +28,7 @@ class Settings:
     hold_ttl_s: float = field(default_factory=lambda: _f("HOLD_TTL_SECONDS", "300"))
     sweep_interval_s: float = field(default_factory=lambda: _f("SWEEP_INTERVAL_SECONDS", "1"))
     reserve_attempts: int = field(default_factory=lambda: _i("RESERVE_ATTEMPTS", "6"))
-    reserve_skip_locked_attempts: int = field(default_factory=lambda: _i("RESERVE_SKIP_LOCKED_ATTEMPTS", "3"))
+    reserve_skip_locked_attempts: int = field(default_factory=lambda: _i("RESERVE_SKIP_LOCKED_ATTEMPTS", "1"))
 
     # Saga
     lease_s: float = field(default_factory=lambda: _f("SAGA_LEASE_SECONDS", "10"))

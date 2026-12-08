@@ -16,7 +16,6 @@ Concurrency model (no global lock):
 """
 from __future__ import annotations
 
-import random
 import uuid
 from typing import Optional
 
@@ -93,18 +92,17 @@ async def _hold_at_node(conn, reservation_id: uuid.UUID, sku: str, node: str, qt
     """Hold `qty` units of sku at node, spreading over shards. One shard row is locked at a time
     (LIMIT 1) so a hot SKU's other shards stay free for concurrent shoppers."""
     remaining, taken = qty, []
-    offset = random.randrange(64)
     while remaining > 0:
         if wait:   # deterministic global order -> safe to block
             row = await conn.fetchrow(
                 """SELECT shard, cap - reserved - sold AS free FROM stock_shard
                     WHERE sku=$1 AND node_id=$2 AND cap - reserved - sold > 0 AND shard <> ALL($3::smallint[])
                     ORDER BY shard LIMIT 1 FOR UPDATE""", sku, node, taken)
-        else:      # opportunistic: rotate start shard, never wait on a locked row
+        else:      # opportunistic: random shard first (spreads shoppers), never wait on a locked row
             row = await conn.fetchrow(
                 """SELECT shard, cap - reserved - sold AS free FROM stock_shard
                     WHERE sku=$1 AND node_id=$2 AND cap - reserved - sold > 0 AND shard <> ALL($3::smallint[])
-                    ORDER BY (shard + $4) % 64 LIMIT 1 FOR UPDATE SKIP LOCKED""", sku, node, taken, offset)
+                    ORDER BY random() LIMIT 1 FOR UPDATE SKIP LOCKED""", sku, node, taken)
         if row is None:
             return False
         take = min(row["free"], remaining)
