@@ -9,8 +9,11 @@ from contextlib import asynccontextmanager
 from typing import Optional
 
 import asyncpg
+from pathlib import Path
+
 from fastapi import FastAPI, Header, Query, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, RedirectResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, model_validator
 
 from . import allocator, idempotency as idem, inventory, seed
@@ -96,6 +99,13 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="Omnichannel inventory reservation & allocation", version="1.0.0", lifespan=lifespan)
+# Operator dashboard: one static page that only calls the public API below (no extra backend logic).
+app.mount("/ui", StaticFiles(directory=Path(__file__).parent / "static", html=True), name="ui")
+
+
+@app.get("/", include_in_schema=False)
+async def root():
+    return RedirectResponse("/ui/")
 
 
 @app.exception_handler(DomainError)
@@ -263,6 +273,16 @@ async def stock(sku: str):
     nodes = [{**dict(r), "available": r["total"] - r["reserved"] - r["sold"]} for r in rows]
     agg = {k: sum(n[k] for n in nodes) for k in ("total", "safety", "reserved", "sold", "available", "online_free")}
     return {"sku": sku, "totals": agg, "nodes": nodes}
+
+
+@app.get("/catalog")
+async def catalog():
+    """SKUs with price and live online-sellable units (feeds the dashboard's pickers)."""
+    rows = await _pool().fetch(
+        """SELECT k.sku, k.price_minor, COALESCE(SUM(s.cap - s.reserved - s.sold), 0)::int AS online_free,
+                  COALESCE(SUM(s.sold), 0)::int AS sold, COUNT(DISTINCT s.node_id)::int AS nodes
+             FROM skus k LEFT JOIN stock_shard s USING (sku) GROUP BY k.sku, k.price_minor ORDER BY k.sku""")
+    return {"skus": [dict(r) for r in rows]}
 
 
 @app.get("/health")

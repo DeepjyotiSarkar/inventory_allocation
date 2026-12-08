@@ -1,0 +1,474 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Flash-sale control room · P1 inventory engine</title>
+<style>
+  :root {
+    --bg: #f5f6f8; --card: #fff; --ink: #18202b; --muted: #647084; --line: #e3e7ee;
+    --accent: #2f5fd0; --ok: #1f8a4c; --warn: #b7791f; --bad: #c0392b; --grey: #8a94a6;
+    --sold: #2f5fd0; --held: #e0a030; --free: #3cb371; --safety: #c9ced8;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: var(--ink); background: var(--bg); }
+  header { position: sticky; top: 0; z-index: 5; display: flex; flex-wrap: wrap; gap: 12px; align-items: center;
+           padding: 12px 24px; background: #121a28; color: #fff; }
+  header h1 { font-size: 17px; margin: 0 12px 0 0; font-weight: 650; }
+  header .sub { color: #9fb0cc; font-size: 12.5px; }
+  .pill { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px; font-size: 12.5px;
+          background: rgba(255,255,255,.08); white-space: nowrap; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--grey); }
+  .dot.ok { background: #35c97a; } .dot.bad { background: #ff5d5d; } .dot.warn { background: #f3b443; }
+  .spacer { flex: 1; }
+  main { display: grid; gap: 16px; padding: 18px 24px 40px; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .wide { grid-column: 1 / -1; }
+  @media (max-width: 1100px) { main { grid-template-columns: 1fr; } }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 16px 18px; min-width: 0; }
+  .card h2 { font-size: 15px; margin: 0 0 2px; }
+  .card .hint { color: var(--muted); font-size: 12.5px; margin: 0 0 12px; }
+  label { display: block; font-size: 12px; color: var(--muted); margin: 10px 0 4px; }
+  select, input { font: inherit; padding: 7px 9px; border: 1px solid var(--line); border-radius: 8px; background: #fff; width: 100%; }
+  .row { display: flex; gap: 8px; align-items: center; }
+  .row > * { min-width: 0; }
+  .line select { flex: 1; } .line input { width: 72px; flex: none; }
+  button { font: inherit; border: 1px solid var(--line); background: #fff; border-radius: 8px; padding: 7px 12px; cursor: pointer; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+  button.danger { color: var(--bad); border-color: #efc2bd; }
+  button:disabled { opacity: .5; cursor: progress; }
+  .link { border: none; background: none; color: var(--accent); padding: 0; cursor: pointer; font: inherit; }
+  .actions { display: flex; gap: 8px; margin-top: 14px; flex-wrap: wrap; }
+  .code { display: inline-block; min-width: 42px; text-align: center; font-weight: 700; border-radius: 6px; padding: 2px 8px; color: #fff; background: var(--grey); }
+  .c201, .c200 { background: var(--ok); } .c202 { background: var(--warn); } .c402, .c500 { background: var(--bad); }
+  .c409, .c410 { background: #5d6778; } .cerr { background: #000; }
+  .result { margin-top: 14px; padding: 12px; border-radius: 10px; background: #f8f9fb; border: 1px solid var(--line); }
+  .result .state { font-weight: 650; margin-left: 8px; }
+  .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; }
+  .muted { color: var(--muted); }
+  .ship { margin: 6px 0 0; padding-left: 18px; }
+  .timeline { list-style: none; margin: 0; padding: 0; }
+  .timeline li { position: relative; padding: 0 0 12px 22px; }
+  .timeline li::before { content: ""; position: absolute; left: 5px; top: 6px; width: 9px; height: 9px; border-radius: 50%; background: var(--accent); }
+  .timeline li::after { content: ""; position: absolute; left: 9px; top: 17px; bottom: 0; width: 1px; background: var(--line); }
+  .timeline li:last-child::after { display: none; }
+  .timeline li.fail::before { background: var(--bad); } .timeline li.resume::before { background: var(--warn); }
+  .timeline li.done::before { background: var(--ok); }
+  .ev { font-weight: 600; } .tag { font-size: 11.5px; padding: 1px 6px; border-radius: 5px; background: #eef1f6; color: var(--muted); margin-left: 6px; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th { text-align: left; font-weight: 600; color: var(--muted); font-size: 12px; padding: 4px 6px; border-bottom: 1px solid var(--line); }
+  td { padding: 5px 6px; border-bottom: 1px solid #f0f2f6; }
+  td.n { text-align: right; font-variant-numeric: tabular-nums; }
+  .bar { display: flex; height: 10px; border-radius: 4px; overflow: hidden; background: #eef1f6; min-width: 90px; }
+  .bar span { display: block; height: 100%; }
+  .legend { display: flex; gap: 12px; font-size: 12px; color: var(--muted); margin-top: 8px; flex-wrap: wrap; }
+  .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 4px; vertical-align: -1px; }
+  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 10px; margin-top: 12px; }
+  .stat { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; }
+  .stat b { display: block; font-size: 22px; font-variant-numeric: tabular-nums; }
+  .stat span { font-size: 12px; color: var(--muted); }
+  .progress { height: 8px; background: #eef1f6; border-radius: 4px; overflow: hidden; margin-top: 12px; }
+  .progress div { height: 100%; width: 0; background: var(--accent); transition: width .2s; }
+  .verdict { margin-top: 12px; padding: 10px 12px; border-radius: 10px; font-weight: 600; }
+  .verdict.ok { background: #e8f6ee; color: var(--ok); } .verdict.bad { background: #fdecea; color: var(--bad); }
+  .recent { list-style: none; padding: 0; margin: 8px 0 0; max-height: 170px; overflow: auto; }
+  .recent li { display: flex; gap: 8px; align-items: center; padding: 4px 0; border-bottom: 1px solid #f0f2f6; font-size: 13px; }
+  .warnbox { margin-top: 8px; font-size: 12.5px; color: var(--warn); }
+  .kv { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; font-size: 13px; }
+  .split { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  @media (max-width: 800px) { .split { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>Flash-sale control room</h1>
+  <span class="sub">2 replicas · 1 Postgres · zero oversell</span>
+  <span class="spacer"></span>
+  <span class="pill" id="invPill"><span class="dot" id="invDot"></span><span id="invText">checking invariants…</span></span>
+  <span class="pill" id="stockPill">stock …</span>
+  <span class="pill" id="replicaPill">served by …</span>
+  <a class="pill" href="/docs" style="color:#fff;text-decoration:none">API docs ↗</a>
+</header>
+
+<main>
+  <!-- 1. Place an order -->
+  <section class="card">
+    <h2>Place an order</h2>
+    <p class="hint">Each request carries an Idempotency-Key. Reuse it to see a replay return the original result.</p>
+    <div id="lines"></div>
+    <button class="link" id="addLine" type="button">+ add a line</button>
+
+    <div class="split">
+      <div>
+        <label for="token">Payment outcome</label>
+        <select id="token">
+          <option value="tok_ok">Approved</option>
+          <option value="tok_decline">Declined (402)</option>
+          <option value="tok_timeout_charged">Timeout, was charged (202 → CONFIRMED)</option>
+          <option value="tok_timeout_lost">Timeout, never charged (202 → voided)</option>
+          <option value="tok_timeout_late">Timeout, charge arrives late (void must win)</option>
+          <option value="tok_random">Random: 15% decline, 5% timeout</option>
+        </select>
+      </div>
+      <div>
+        <label for="shipTo">Ship to</label>
+        <select id="shipTo">
+          <option value="12.9716,77.5946">Bengaluru centre</option>
+          <option value="12.9698,77.7500">Whitefield</option>
+          <option value="12.8452,77.6602">Electronic City</option>
+          <option value="13.1007,77.5963">Yelahanka</option>
+          <option value="12.9279,77.6271">Koramangala</option>
+        </select>
+      </div>
+    </div>
+
+    <label for="fault">Chaos (fault injection)</label>
+    <select id="fault">
+      <option value="">None</option>
+      <option value="crash_after_payment">kill -9 the replica right after the charge succeeds</option>
+      <option value="crash_before_payment">kill -9 the replica before the charge is sent</option>
+      <option value="crash_after_allocation">kill -9 the replica after allocation, before confirm</option>
+      <option value="fail_allocation">Allocation fails after payment (refund + release)</option>
+    </select>
+    <div class="warnbox" id="faultNote" hidden>The serving replica will really die. nginx retries on the other replica, which waits ~10 s for the lease to expire, resumes the saga and answers. Docker restarts the dead one.</div>
+
+    <label for="idemKey">Idempotency-Key</label>
+    <div class="row">
+      <input id="idemKey" class="mono">
+      <button type="button" id="newKey" title="Generate a fresh key">New key</button>
+    </div>
+
+    <div class="actions">
+      <button class="primary" id="btnCheckout">Checkout</button>
+      <button id="btnReserve" title="Hold stock for 5 minutes without paying">Reserve only (5 min hold)</button>
+      <button id="btnReplay" disabled title="Send the previous request again with the same Idempotency-Key">Replay last request</button>
+    </div>
+    <div id="orderResult"></div>
+  </section>
+
+  <!-- 2. Saga timeline -->
+  <section class="card">
+    <h2>Saga timeline</h2>
+    <p class="hint">Every state change is one database transaction plus one numbered event. Updates live.</p>
+    <div id="timelineHead" class="muted">Place an order or click one below.</div>
+    <ul class="timeline" id="timeline"></ul>
+    <div id="explain"></div>
+    <h2 style="margin-top:14px">Recent orders</h2>
+    <ul class="recent" id="recent"><li class="muted">none yet</li></ul>
+  </section>
+
+  <!-- 3. Stock -->
+  <section class="card">
+    <h2>Stock by node</h2>
+    <p class="hint">sold + reserved + available = total, per node. Safety stock is never sold online.</p>
+    <select id="stockSku"></select>
+    <div id="stockTotals" class="muted" style="margin:8px 0"></div>
+    <div style="max-height:420px;overflow:auto"><table id="stockTable"></table></div>
+    <div class="legend"><span><i style="background:var(--sold)"></i>sold</span><span><i style="background:var(--held)"></i>held</span>
+      <span><i style="background:var(--free)"></i>free online</span><span><i style="background:var(--safety)"></i>safety stock</span></div>
+  </section>
+
+  <!-- 4. Flash-sale burst -->
+  <section class="card wide">
+    <h2>Flash-sale burst</h2>
+    <p class="hint">Fire many concurrent checkouts from this browser at both replicas, with random payment outcomes, then check that nothing was oversold.</p>
+    <div class="row" style="flex-wrap:wrap;gap:16px">
+      <div style="width:220px"><label for="burstN">Checkouts: <b id="burstNv">300</b></label><input type="range" id="burstN" min="50" max="2000" step="50" value="300"></div>
+      <div style="width:220px"><label for="burstC">In flight at once: <b id="burstCv">24</b></label><input type="range" id="burstC" min="4" max="64" step="4" value="24"></div>
+      <div style="width:200px"><label for="burstSkus">SKUs targeted</label>
+        <select id="burstSkus"><option value="5">5 SKUs (high contention)</option><option value="50">all 50 SKUs</option></select></div>
+      <button class="primary" id="btnBurst" style="align-self:flex-end">Start the sale</button>
+    </div>
+    <div class="progress"><div id="burstBar"></div></div>
+    <div class="stats">
+      <div class="stat"><b id="b201">0</b><span>201 confirmed</span></div>
+      <div class="stat"><b id="b202">0</b><span>202 payment unknown</span></div>
+      <div class="stat"><b id="b402">0</b><span>402 declined</span></div>
+      <div class="stat"><b id="b409">0</b><span>409 out of stock</span></div>
+      <div class="stat"><b id="bErr">0</b><span>errors</span></div>
+      <div class="stat"><b id="bRate">0</b><span>checkouts / s</span></div>
+    </div>
+    <div id="burstVerdict"></div>
+  </section>
+
+  <!-- 5. System -->
+  <section class="card wide">
+    <h2>System state</h2>
+    <p class="hint">Read in one consistent database snapshot (GET /admin/invariants), refreshed every 2 s.</p>
+    <div class="split">
+      <div class="kv" id="sysTotals"></div>
+      <div class="kv" id="sysStates"></div>
+    </div>
+    <div class="actions">
+      <button class="danger" id="btnReset">Reset catalogue (restock 1,220 units)</button>
+      <span class="muted" id="resetNote"></span>
+    </div>
+  </section>
+</main>
+
+<script>
+const $ = s => document.querySelector(s);
+const TERMINAL = new Set(["CONFIRMED","OUT_OF_STOCK","RESERVATION_EXPIRED","RESERVATION_NOT_ACTIVE","PAYMENT_DECLINED","PAYMENT_FAILED","FAILED_REFUNDED"]);
+const replicaCounts = {};
+let catalog = [], recent = [], timelineOrder = null, timelineTimer = null, lastRequest = null;
+
+const rupees = minor => "₹" + (minor / 100).toLocaleString("en-IN", {maximumFractionDigits: 0});
+const newKey = () => "ui-" + crypto.randomUUID().slice(0, 8);
+const el = (tag, attrs = {}, ...kids) => {
+  const n = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) k === "class" ? n.className = v : n.setAttribute(k, v);
+  for (const c of kids) n.append(c instanceof Node ? c : document.createTextNode(String(c)));
+  return n;
+};
+
+async function api(method, path, body, headers = {}) {
+  const t0 = performance.now();
+  const r = await fetch(path, {method, headers: {"Content-Type": "application/json", ...headers},
+                               body: body ? JSON.stringify(body) : undefined});
+  let data = null; try { data = await r.json(); } catch (_) {}
+  const replica = r.headers.get("x-replica");
+  if (replica) { replicaCounts[replica] = (replicaCounts[replica] || 0) + 1;
+    $("#replicaPill").textContent = "served by " + Object.entries(replicaCounts).map(([k, v]) => `${k}: ${v}`).join(" · "); }
+  return {status: r.status, data, replica, ms: Math.round(performance.now() - t0)};
+}
+
+/* ---------------- catalogue + order form ---------------- */
+async function loadCatalog() {
+  try { catalog = (await api("GET", "/catalog")).data.skus; } catch (_) { return; }
+  document.querySelectorAll("select.sku").forEach(fillSkuSelect);
+  fillSkuSelect($("#stockSku"));
+}
+function fillSkuSelect(sel) {
+  const keep = sel.value;
+  sel.replaceChildren(...catalog.map(s => el("option", {value: s.sku},
+    `${s.sku} · ${rupees(s.price_minor)} · ${s.online_free} left`)));
+  if (keep) sel.value = keep;
+}
+function addLine(sku) {
+  if (document.querySelectorAll(".line").length >= 4) return;
+  const sel = el("select", {class: "sku"}); fillSkuSelect(sel); if (sku) sel.value = sku;
+  const qty = el("input", {type: "number", min: "1", max: "100", value: "1"});
+  const rm = el("button", {type: "button", title: "Remove line"}, "×");
+  const row = el("div", {class: "row line", style: "margin-top:8px"}, sel, qty, rm);
+  rm.onclick = () => { if (document.querySelectorAll(".line").length > 1) row.remove(); };
+  $("#lines").append(row);
+}
+const formLines = () => [...document.querySelectorAll(".line")].map(r =>
+  ({sku: r.querySelector("select").value, qty: Math.max(1, +r.querySelector("input").value || 1)}));
+const shipTo = () => { const [lat, lon] = $("#shipTo").value.split(",").map(Number); return {lat, lon}; };
+
+async function submit(kind, extra, replay) {
+  if (replay) ({kind, extra} = replay);
+  const key = replay ? replay.key : ($("#idemKey").value.trim() || newKey());
+  const fault = replay ? "" : $("#fault").value;
+  const headers = {"Idempotency-Key": key}; if (fault && kind === "checkout") headers["X-Fault"] = fault;
+  const body = replay ? replay.body : extra || (kind === "checkout"
+    ? {lines: formLines(), ship_to: shipTo(), payment_token: $("#token").value}
+    : {lines: formLines(), ship_to: shipTo()});
+  const path = kind === "checkout" ? "/checkout" : "/reservations";
+  setBusy(true);
+  $("#orderResult").replaceChildren(el("div", {class: "result muted"},
+    fault && kind === "checkout" ? "Waiting… the serving replica is being killed; the other one will resume the saga." : "Working…"));
+  let res = null;
+  for (let attempt = 0; attempt < 30 && !res; attempt++) {
+    try { res = await api("POST", path, body, attempt ? {"Idempotency-Key": key} : headers); }
+    catch (_) { await new Promise(r => setTimeout(r, 1000)); }   // replica died mid-request: retry with the SAME key
+    if (res && res.status === 409 && res.data && res.data.error === "REQUEST_STILL_PROCESSING") { res = null; await new Promise(r => setTimeout(r, 1000)); }
+  }
+  setBusy(false);
+  lastRequest = {kind, body, key, extra: body};
+  $("#btnReplay").disabled = false; $("#btnReplay").textContent = "Replay last request (key " + key + ")";
+  $("#idemKey").value = newKey();   // next request gets a fresh key; replay reuses the old one on purpose
+  if (!res) { $("#orderResult").replaceChildren(el("div", {class: "result"}, "No answer. Is the stack running?")); return; }
+  renderResult(kind, res, key, !!replay);
+  loadCatalog();
+}
+function setBusy(b) { ["#btnCheckout", "#btnReserve", "#btnReplay"].forEach(s => $(s).disabled = b || (s === "#btnReplay" && !lastRequest)); }
+
+function renderResult(kind, res, key, isReplay) {
+  const d = res.data || {};
+  const box = el("div", {class: "result"});
+  box.append(el("span", {class: "code c" + res.status}, res.status),
+             el("span", {class: "state"}, d.state || d.status || d.error || ""),
+             el("span", {class: "tag"}, (res.replica || "?") + " · " + res.ms + " ms"));
+  if (isReplay) box.append(el("div", {class: "warnbox"}, "Replay with the same key: this is the stored original result. No new order, no second charge."));
+  if (kind === "checkout" && d.order_id) {
+    const pay = el("div", {class: "muted", style: "margin-top:6px"}, `payment ${d.payment_status} · ${d.amount_minor != null ? rupees(d.amount_minor) : ""} · key `, el("span", {class: "mono"}, key));
+    box.append(pay);
+    if (d.shipments && d.shipments.length) {
+      box.append(el("div", {style: "margin-top:6px"}, el("b", {}, `${d.shipments.length} shipment${d.shipments.length > 1 ? "s" : ""}`)));
+      box.append(el("ul", {class: "ship"}, ...d.shipments.map(s => el("li", {}, `${s.node}: ` + s.lines.map(l => `${l.sku}×${l.qty}`).join(", ")))));
+    }
+    if (d.state === "PAYMENT_UNKNOWN") box.append(el("div", {class: "warnbox"}, "Stock is held while the reconciler asks the provider. Watch the timeline resolve it."));
+    remember(d.order_id, d.state, res.status);
+    showTimeline(d.order_id);
+  } else if (kind === "reserve" && d.reservation_id) {
+    box.append(el("div", {class: "muted", style: "margin-top:6px"}, "expires " + new Date(d.expires_at).toLocaleTimeString()));
+    box.append(el("ul", {class: "ship"}, ...(d.plan?.nodes || []).map(n => el("li", {}, `${n.node} (${n.distance_km} km): ` + n.lines.map(l => `${l.sku}×${l.qty}`).join(", ")))));
+    const pay = el("button", {class: "primary"}, "Check out this reservation");
+    const rel = el("button", {}, "Release it");
+    pay.onclick = () => { $("#idemKey").value = newKey(); submit("checkout", {reservation_id: d.reservation_id, payment_token: $("#token").value}); };
+    rel.onclick = async () => { const r = await api("DELETE", "/reservations/" + d.reservation_id, null, {"Idempotency-Key": newKey()});
+      rel.textContent = r.status === 200 ? `Released ${r.data.units_released} unit(s)` : `${r.status} ${r.data?.error || ""}`; rel.disabled = true; loadCatalog(); };
+    box.append(el("div", {class: "actions"}, pay, rel));
+  } else if (d.message) {
+    box.append(el("div", {class: "muted", style: "margin-top:6px"}, d.message));
+  }
+  $("#orderResult").replaceChildren(box);
+}
+
+/* ---------------- saga timeline ---------------- */
+function remember(id, state, status) {
+  const hit = recent.find(r => r.id === id);
+  if (hit) { hit.state = state; hit.status = status; } else recent.unshift({id, state, status});
+  recent = recent.slice(0, 25); renderRecent();
+}
+function renderRecent() {
+  $("#recent").replaceChildren(...recent.map(r => {
+    const b = el("button", {class: "link mono"}, r.id.slice(0, 8));
+    b.onclick = () => showTimeline(r.id);
+    return el("li", {}, el("span", {class: "code c" + r.status}, r.status), b, el("span", {class: "muted"}, r.state));
+  }));
+}
+function showTimeline(id) {
+  timelineOrder = id; clearTimeout(timelineTimer);
+  $("#explain").replaceChildren(); pollTimeline(id, 0);
+}
+async function pollTimeline(id, settled) {
+  if (id !== timelineOrder) return;
+  const [ev, ord] = await Promise.all([api("GET", `/orders/${id}/events`), api("GET", `/orders/${id}`)]);
+  const events = ev.data?.events || [], state = ord.data?.state;
+  $("#timelineHead").replaceChildren(el("span", {class: "mono"}, id.slice(0, 8)), " ",
+    el("b", {}, state || ""), el("span", {class: "tag"}, `${events.length} events`));
+  $("#timeline").replaceChildren(...events.map(e => {
+    const cls = e.type === "SAGA_RESUMED" ? "resume" : /FAILED|COMPENSATION|DECLINED|REJECTED|OUT_OF_STOCK/.test(e.type) ? "fail" : e.type === "ORDER_CONFIRMED" ? "done" : "";
+    const li = el("li", {class: cls}, el("span", {class: "ev"}, `${e.seq}. ${e.type}`), el("span", {class: "tag"}, e.replica),
+      el("div", {class: "muted"}, `${e.from_state || "—"} → ${e.to_state} · ${new Date(e.created_at).toLocaleTimeString()}`));
+    if (e.type === "SAGA_RESUMED" && e.payload) li.append(el("div", {class: "warnbox"}, `lease of ${e.payload.previous_owner} expired; ${e.payload.new_owner} took over`));
+    return li;
+  }));
+  if (state) remember(id, state, ({CONFIRMED: 201, PAYMENT_UNKNOWN: 202, PAYMENT_DECLINED: 402, PAYMENT_FAILED: 402, OUT_OF_STOCK: 409, RESERVATION_EXPIRED: 410, FAILED_REFUNDED: 500})[state] || "…");
+  if (TERMINAL.has(state)) { if (settled === 0) loadExplain(id); if (settled >= 1) return; }
+  timelineTimer = setTimeout(() => pollTimeline(id, TERMINAL.has(state) ? settled + 1 : 0), 900);
+}
+async function loadExplain(id) {
+  const r = await api("GET", `/orders/${id}/explain`); const d = r.data || {};
+  const p = d.at_allocation?.explain || d.at_placement; if (!p || !p.chosen) return;
+  const g = p.greedy_baseline;
+  const box = el("div", {class: "result"}, el("b", {}, "Why these nodes"),
+    el("div", {style: "margin:6px 0"}, p.summary || ""),
+    el("div", {class: "kv"},
+      el("span", {class: "muted"}, "engine"), el("span", {}, `${p.chosen.shipments} shipment(s), ${p.chosen.total_distance_km} km`),
+      el("span", {class: "muted"}, "greedy"), el("span", {}, g ? `${g.shipments} shipment(s), ${g.total_distance_km} km` : "n/a"),
+      el("span", {class: "muted"}, "search"), el("span", {}, `${p.search.expanded} expansions, ${p.search.elapsed_ms} ms, ${p.search.proven_optimal ? "proven optimal" : "best within bound"}`)));
+  if (d.at_allocation?.reoptimised) box.append(el("div", {class: "warnbox"}, "Re-optimised at checkout: stock had freed up since the cart was placed."));
+  $("#explain").replaceChildren(box);
+}
+
+/* ---------------- stock ---------------- */
+async function refreshStock() {
+  const sku = $("#stockSku").value; if (!sku) return;
+  const r = await api("GET", "/stock/" + sku); if (r.status !== 200) return;
+  const t = r.data.totals;
+  $("#stockTotals").textContent = `total ${t.total} · sold ${t.sold} · held ${t.reserved} · available ${t.available} (of which ${t.online_free} sellable online)`;
+  const rows = r.data.nodes.slice().sort((a, b) => (b.sold + b.reserved) - (a.sold + a.reserved) || a.node_id.localeCompare(b.node_id));
+  const head = el("tr", {}, ...["node", "total", "safety", "held", "sold", "free", ""].map(h => el("th", {}, h)));
+  $("#stockTable").replaceChildren(head, ...rows.map(n => {
+    const w = v => `${(v / Math.max(1, n.total)) * 100}%`;
+    const safety = n.available - n.online_free;   // units kept back for walk-in customers
+    const bar = el("div", {class: "bar"},
+      el("span", {style: `width:${w(n.sold)};background:var(--sold)`}), el("span", {style: `width:${w(n.reserved)};background:var(--held)`}),
+      el("span", {style: `width:${w(n.online_free)};background:var(--free)`}), el("span", {style: `width:${w(Math.max(0, safety))};background:var(--safety)`}));
+    return el("tr", {}, el("td", {class: "mono"}, n.node_id), el("td", {class: "n"}, n.total), el("td", {class: "n"}, n.safety),
+      el("td", {class: "n"}, n.reserved), el("td", {class: "n"}, n.sold), el("td", {class: "n"}, n.online_free), el("td", {}, bar));
+  }));
+}
+
+/* ---------------- invariants / system ---------------- */
+async function refreshSystem() {
+  let r; try { r = await api("GET", "/admin/invariants"); } catch (_) {
+    $("#invDot").className = "dot bad"; $("#invText").textContent = "API unreachable"; return; }
+  const d = r.data; if (!d) return;
+  $("#invDot").className = "dot " + (d.ok ? "ok" : "bad");
+  $("#invText").textContent = d.ok ? "invariants OK" : "INVARIANT VIOLATION";
+  const t = d.totals;
+  $("#stockPill").textContent = `sold ${t.sold} · held ${t.reserved} · available ${t.available}`;
+  $("#sysTotals").replaceChildren(
+    ...kv("total units", t.total), ...kv("sold", t.sold), ...kv("held (reserved)", t.reserved), ...kv("available", t.available),
+    ...kv("confirmed revenue", rupees(d.confirmed_revenue_minor)), ...kv("open sagas", d.open_sagas),
+    ...kv("rule", d.rule));
+  const states = Object.entries(d.orders_by_state);
+  $("#sysStates").replaceChildren(...(states.length ? states.flatMap(([k, v]) => kv(k, v)) : kv("orders", "none yet")),
+    ...Object.entries(d.reservations_by_status).flatMap(([k, v]) => kv("reservations " + k.toLowerCase(), v)));
+  return d;
+}
+const kv = (k, v) => [el("span", {class: "muted"}, k), el("span", {}, v)];
+
+/* ---------------- flash-sale burst ---------------- */
+async function burst() {
+  const n = +$("#burstN").value, conc = +$("#burstC").value, pool = catalog.slice(0, +$("#burstSkus").value).map(s => s.sku);
+  if (!pool.length) return;
+  const run = crypto.randomUUID().slice(0, 6), c = {201: 0, 202: 0, 402: 0, 409: 0, err: 0};
+  let next = 0, done = 0; const t0 = performance.now();
+  $("#btnBurst").disabled = true; $("#burstVerdict").replaceChildren();
+  const paint = () => {
+    $("#b201").textContent = c[201]; $("#b202").textContent = c[202]; $("#b402").textContent = c[402];
+    $("#b409").textContent = c[409]; $("#bErr").textContent = c.err;
+    $("#bRate").textContent = Math.round(done / ((performance.now() - t0) / 1000));
+    $("#burstBar").style.width = (done / n * 100) + "%";
+  };
+  const rnd = a => a[Math.floor(Math.random() * a.length)];
+  async function worker() {
+    while (next < n) {
+      const i = next++;
+      const skus = [...new Set([rnd(pool), rnd(pool)])].slice(0, Math.random() < .5 ? 1 : 2);
+      const body = {lines: skus.map(s => ({sku: s, qty: Math.random() < .7 ? 1 : 2})), payment_token: "tok_random",
+                    ship_to: {lat: 12.97 + (Math.random() - .5) * .4, lon: 77.59 + (Math.random() - .5) * .4}};
+      try { const r = await api("POST", "/checkout", body, {"Idempotency-Key": `burst-${run}-${i}`}); c[r.status] = (c[r.status] || 0) + 1; }
+      catch (_) { c.err++; }
+      done++; if (done % 5 === 0 || done === n) paint();
+    }
+  }
+  await Promise.all(Array.from({length: conc}, worker)); paint();
+  $("#burstVerdict").replaceChildren(el("div", {class: "verdict"}, "Sale over. Waiting for payment-unknown sagas to settle…"));
+  let d; for (let i = 0; i < 40; i++) { d = await refreshSystem(); if (d && d.open_sagas === 0) break; await new Promise(r => setTimeout(r, 1000)); }
+  const ok = d && d.ok && d.totals.reserved === 0;
+  $("#burstVerdict").replaceChildren(el("div", {class: "verdict " + (ok ? "ok" : "bad")}, ok
+    ? `No oversell. ${d.totals.sold} units sold of ${d.totals.total}; 0 held; every stock cell matches its ledger. ${c[409]} shoppers correctly got 409.`
+    : `Check System state: invariants ${d && d.ok ? "OK" : "FAILED"}, held ${d ? d.totals.reserved : "?"}, open sagas ${d ? d.open_sagas : "?"}.`));
+  $("#btnBurst").disabled = false; loadCatalog(); refreshStock();
+}
+
+/* ---------------- reset ---------------- */
+let resetArmed = false;
+async function reset() {
+  if (!resetArmed) { resetArmed = true; $("#btnReset").textContent = "Click again to confirm the reset";
+    setTimeout(() => { resetArmed = false; $("#btnReset").textContent = "Reset catalogue (restock 1,220 units)"; }, 4000); return; }
+  resetArmed = false; $("#btnReset").disabled = true;
+  const r = await api("POST", "/admin/reset", {scenario: "flash_sale"}, {"Idempotency-Key": "reset-" + crypto.randomUUID().slice(0, 8)});
+  $("#resetNote").textContent = r.status === 200 ? `Restocked: ${r.data.total_units} units, ${r.data.online_sellable_units} sellable online.` : `Reset failed (${r.status})`;
+  $("#btnReset").disabled = false; $("#btnReset").textContent = "Reset catalogue (restock 1,220 units)";
+  recent = []; renderRecent(); timelineOrder = null; $("#timeline").replaceChildren(); $("#explain").replaceChildren();
+  $("#timelineHead").textContent = "Place an order or click one below."; await loadCatalog(); refreshStock(); refreshSystem();
+}
+
+/* ---------------- wiring ---------------- */
+$("#idemKey").value = newKey();
+$("#newKey").onclick = () => { $("#idemKey").value = newKey(); };
+$("#addLine").onclick = () => addLine();
+$("#btnCheckout").onclick = () => submit("checkout");
+$("#btnReserve").onclick = () => submit("reserve");
+$("#btnReplay").onclick = () => lastRequest && submit(null, null, lastRequest);
+$("#fault").onchange = () => { $("#faultNote").hidden = !$("#fault").value; };
+$("#stockSku").onchange = refreshStock;
+$("#burstN").oninput = () => { $("#burstNv").textContent = $("#burstN").value; };
+$("#burstC").oninput = () => { $("#burstCv").textContent = $("#burstC").value; };
+$("#btnBurst").onclick = burst;
+$("#btnReset").onclick = reset;
+
+(async () => {
+  await loadCatalog(); addLine(catalog[0]?.sku); refreshStock(); refreshSystem();
+  setInterval(refreshSystem, 2000); setInterval(refreshStock, 2000); setInterval(loadCatalog, 6000);
+})();
+</script>
+</body>
+</html>

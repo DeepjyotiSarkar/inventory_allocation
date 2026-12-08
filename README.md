@@ -25,7 +25,8 @@ docker compose up --build        # postgres, payment mock, seed job, api1, api2,
 
 | Endpoint | URL |
 |---|---|
-| Load balancer (use this) | http://localhost:8080 — interactive API docs at http://localhost:8080/docs |
+| **Dashboard (start here)** | **http://localhost:8080/** — place orders, watch the saga live, run a flash-sale burst, crash a replica |
+| Load balancer / API | http://localhost:8080 — interactive API docs at http://localhost:8080/docs |
 | Replica 1 / replica 2 (direct) | http://localhost:8001, http://localhost:8002 |
 | Payment mock ledger | http://localhost:9000/ledger |
 | Postgres | `localhost:55432` (postgres / postgres, db `inventory`) |
@@ -55,6 +56,17 @@ curl -s 'localhost:8080/allocation/preview?sku=SKU-001:1&sku=SKU-007:1'
 curl -s localhost:8080/stock/SKU-001                # per node: total / safety / reserved / sold / available
 curl -s localhost:8080/admin/invariants             # ledger vs counters, safety stock, order consistency
 ```
+
+### Dashboard
+**http://localhost:8080/** opens a single-page control room (`app/static/index.html`, plain HTML + JS, no build step)
+that only calls the public API:
+- **Place an order**: pick SKUs, a payment outcome (approve, decline, three kinds of timeout) and an optional chaos
+  fault (kill -9 the serving replica mid-saga); **Replay last request** resends with the same Idempotency-Key.
+- **Saga timeline**: the order's numbered events update live, including `SAGA_RESUMED` after a crash, plus the
+  allocation explanation (engine vs greedy).
+- **Stock by node**: sold / held / free / safety per node, refreshed every 2 s.
+- **Flash-sale burst**: fires hundreds of concurrent checkouts from the browser, then verifies no oversell.
+- **System state**: invariants, totals, orders by state, and a one-click restock.
 
 ### Try it in the browser (no curl needed)
 Open **http://localhost:8080/docs**, pick an endpoint, click **Try it out**, fill in **idempotency-key** (any new text
@@ -165,6 +177,7 @@ bug: `ORDER BY (shard + offset) % 64` almost always chose shard 0.
 ## 6. Layout
 ```
 app/            main.py (API) · saga.py (state machine, recovery, sweeper) · inventory.py (holds, locks)
+                static/index.html (dashboard)
                 allocator.py (B&B, greedy, explain) · idempotency.py · payments.py · seed.py · schema.sql
 payment_mock/   provider with decline/timeout/late-capture, void tombstones, ledger
 harness/        run_harness.py (DoD run) · docker_ctl.py (kill -9 a compose service)
