@@ -111,17 +111,17 @@ requests it **SIGKILLs the `api2` container** (via the Docker socket), then rest
 the run, waits for every saga to close, checks money, **replays 500 random keys**, and compares split rates against
 greedy.
 
-Result from this repository (2-vCPU machine, everything on one host):
+Result recorded in `reports/harness_report.json` (MacBook Pro, everything in Docker on one host):
 
 | Check | Result |
 |---|---|
-| Outcomes | 435× 201 · 33× 202 (unknown) · 73× 402 · 4,459× 409 → final: 458 CONFIRMED, 73 DECLINED, 10 PAYMENT_FAILED (voided) |
+| Outcomes | 5,000 checkouts in 38.5 s: 445× 201 · 33× 202 (unknown, then reconciled) · 77× 402 · 4,445× 409 |
 | Units | **all 970 online-sellable units sold, 0 oversold**; the 250 safety-stock units were untouched |
 | Invariants (sampled during the run and after) | **OK**. `sold + reserved + available = total` for every cell; no node below safety stock |
 | Reserved stock after settle | **0** (no open sagas, well inside the 6-minute bound) |
 | Money | Provider net captured **₹3,096,567.00 = confirmed revenue**; charged keys = confirmed orders |
 | 500 idempotent replays | **0 mismatches, 0 new orders** |
-| Split-shipment rate (same snapshot) | **engine 32.5% vs greedy 47.8%** |
+| Split-shipment rate (same snapshot) | **engine 29.5% vs greedy 45.8%** (an earlier 2-vCPU run: 32.5% vs 47.8%) |
 
 ## 4. Hot-SKU benchmark (Level 3)
 

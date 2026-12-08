@@ -46,6 +46,3 @@ class NotFound(DomainError):
 class LeaseLost(Exception):
     """Another replica took over this saga (fencing token moved on). Stop immediately."""
 
-
-class AllocationFailed(Exception):
-    pass
