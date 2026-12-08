@@ -1,0 +1,7 @@
+.git
+__pycache__
+*.pyc
+.pytest_cache
+.hypothesis
+harness_report*.json
+*.zip

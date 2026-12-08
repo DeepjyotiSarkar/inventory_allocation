@@ -1,0 +1,110 @@
+# docker compose up            -> postgres, payment mock, seed job, two API replicas, nginx
+# docker compose --profile test run --rm tests        -> full pytest suite (spawns its own replicas)
+# docker compose --profile harness run --rm harness   -> 5,000-checkout DoD run with kill -9 of api2
+
+x-api: &api
+  build: .
+  image: inventory-allocation:latest
+  init: true                       # tini as PID 1, so the API process can really receive kill -9
+  restart: unless-stopped          # a self-inflicted kill -9 (fault injection) comes back as "R1 after restart"
+  environment: &api-env
+    DATABASE_URL: postgresql://postgres:postgres@postgres:5432/inventory
+    PAYMENT_URL: http://payment:9000
+    HOLD_TTL_SECONDS: "300"         # 5-minute cart hold
+    SAGA_LEASE_SECONDS: "10"        # crashed replica's sagas are resumed after this
+    PAYMENT_TIMEOUT_SECONDS: "2"
+    PAYMENT_UNKNOWN_GRACE_SECONDS: "5"
+    FAULT_INJECTION: "1"            # enables the X-Fault header for demos/tests; turn off in production
+    DB_POOL_MAX: "40"
+  depends_on:
+    seed: { condition: service_completed_successfully }
+    payment: { condition: service_started }
+  healthcheck:
+    test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+    interval: 5s
+    timeout: 3s
+    retries: 10
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: inventory
+    command: ["postgres", "-c", "max_connections=300", "-c", "shared_buffers=256MB"]
+    ports: ["55432:5432"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d inventory"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+    volumes: ["pgdata:/var/lib/postgresql/data"]
+
+  payment:
+    image: inventory-allocation:latest
+    build: .
+    command: ["uvicorn", "payment_mock.main:app", "--host", "0.0.0.0", "--port", "9000", "--timeout-keep-alive", "30"]
+    environment:
+      P_DECLINE: "0.15"
+      P_TIMEOUT: "0.05"
+      TIMEOUT_DELAY_SECONDS: "4"
+    ports: ["9000:9000"]
+
+  seed:  # migrate + seed the flash-sale catalogue once, before the replicas start
+    image: inventory-allocation:latest
+    build: .
+    command: ["python", "-m", "app.seed"]
+    environment:
+      DATABASE_URL: postgresql://postgres:postgres@postgres:5432/inventory
+    depends_on:
+      postgres: { condition: service_healthy }
+    restart: "no"
+
+  api1:
+    <<: *api
+    environment: { <<: *api-env, REPLICA_ID: api1 }
+    ports: ["8001:8000"]
+
+  api2:
+    <<: *api
+    environment: { <<: *api-env, REPLICA_ID: api2 }
+    ports: ["8002:8000"]
+
+  lb:
+    image: nginx:1.27-alpine
+    volumes: ["./nginx/nginx.conf:/etc/nginx/nginx.conf:ro"]
+    ports: ["8080:80"]
+    depends_on:
+      api1: { condition: service_healthy }
+      api2: { condition: service_healthy }
+
+  tests:
+    profiles: ["test"]
+    image: inventory-allocation:latest
+    build: .
+    command: ["python", "-m", "pytest", "-q"]
+    environment:
+      TEST_DATABASE_ADMIN_URL: postgresql://postgres:postgres@postgres:5432/postgres
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  harness:
+    profiles: ["harness"]
+    image: inventory-allocation:latest
+    build: .
+    command: >
+      python -m harness.run_harness
+        --targets http://api1:8000 http://api2:8000 --payment http://payment:9000
+        -n 5000 --concurrency 400 --replays 500
+        --kill-cmd "python -m harness.docker_ctl kill9 api2"
+        --restart-cmd "python -m harness.docker_ctl start api2"
+        --out /reports/harness_report.json
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock   # lets the harness kill -9 a replica container
+      - ./reports:/reports
+    depends_on:
+      api1: { condition: service_healthy }
+      api2: { condition: service_healthy }
+
+volumes:
+  pgdata:

@@ -65,6 +65,8 @@ class Ctx:
 
 def _kill_self(point: str) -> None:
     log.warning("FAULT INJECTION: kill -9 self at %s", point)
+    if os.getpid() == 1:  # the kernel ignores SIGKILL sent by a namespace's PID 1 to itself
+        os._exit(137)     # same effect: no cleanup, no finally blocks, connections dropped
     os.kill(os.getpid(), signal.SIGKILL)
 
 

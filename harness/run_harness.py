@@ -46,6 +46,18 @@ def build_orders(n: int, n_skus: int, seed: int) -> list[dict]:
     return orders
 
 
+async def _retry(fn, tries: int = 6):
+    """Retry transport errors (dead replica, stale keep-alive socket). Safe for writes because
+    every write carries an Idempotency-Key."""
+    for i in range(tries):
+        try:
+            return await fn(i)
+        except httpx.TransportError:
+            if i == tries - 1:
+                raise
+            await asyncio.sleep(0.3 * (i + 1))
+
+
 async def _get_json(c: httpx.AsyncClient, targets: list[str], path: str, tries: int = 20):
     last = None
     for i in range(tries):
@@ -68,9 +80,11 @@ async def run(targets: list[str], payment: str, n: int = 5000, concurrency: int 
                                "kill": bool(kill_cmd), "seed": seed}}
     limits = httpx.Limits(max_connections=concurrency + 50, max_keepalive_connections=concurrency)
     async with httpx.AsyncClient(timeout=httpx.Timeout(60), limits=limits) as c:
-        (await c.post(f"{payment}/reset")).raise_for_status()
-        seeded = (await c.post(f"{targets[0]}/admin/reset", json={"scenario": "flash_sale", "seed": 42},
-                               headers={"Idempotency-Key": f"reset-{uuid.uuid4()}"})).json()
+        (await _retry(lambda _i: c.post(f"{payment}/reset"))).raise_for_status()
+        reset_key = f"reset-{uuid.uuid4()}"
+        seeded = (await _retry(lambda i: c.post(f"{targets[i % len(targets)]}/admin/reset",
+                                                json={"scenario": "flash_sale", "seed": 42},
+                                                headers={"Idempotency-Key": reset_key}))).json()
         report["seed"] = seeded
         log(f"seeded: {seeded}")
         orders = build_orders(n, 50, seed)
@@ -144,7 +158,7 @@ async def run(targets: list[str], payment: str, n: int = 5000, concurrency: int 
         report["settle_seconds"] = round(time.perf_counter() - t_settle, 1)
         report["invariants"] = {k: inv[k] for k in ("ok", "totals", "orders_by_state", "open_sagas",
                                                     "confirmed_revenue_minor", "violations")}
-        led = (await c.get(f"{payment}/ledger")).json()
+        led = (await _retry(lambda _i: c.get(f"{payment}/ledger"))).json()
         confirmed = (await _get_json(c, alive, "/admin/orders?state=CONFIRMED&limit=20000"))["orders"]
         confirmed_ids = {o["order_id"] for o in confirmed}
         report["money"] = {"provider_net_captured_minor": led["net_captured_minor"],
@@ -164,7 +178,8 @@ async def run(targets: list[str], payment: str, n: int = 5000, concurrency: int 
         async def replay(i, o):
             nonlocal mismatches
             async with rsem:
-                r = await c.post(f"{alive[i % len(alive)]}/checkout", json=o["body"], headers={"Idempotency-Key": o["key"]})
+                r = await _retry(lambda a: c.post(f"{alive[(i + a) % len(alive)]}/checkout", json=o["body"],
+                                                  headers={"Idempotency-Key": o["key"]}))
                 if (r.status_code, r.json()) != results[o["key"]]:
                     mismatches += 1
         await asyncio.gather(*(replay(i, o) for i, o in enumerate(sample)))
@@ -190,7 +205,7 @@ async def run(targets: list[str], payment: str, n: int = 5000, concurrency: int 
         metrics = []
         for t in alive:
             try:
-                metrics.append((await c.get(f"{t}/metrics")).json())
+                metrics.append((await _retry(lambda _i: c.get(f"{t}/metrics"), tries=2)).json())
             except httpx.HTTPError:
                 pass
         report["replica_metrics"] = metrics

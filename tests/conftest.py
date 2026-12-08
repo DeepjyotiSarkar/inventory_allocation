@@ -39,7 +39,8 @@ ENV = {
 def _spawn(module: str, port: int, extra: dict) -> subprocess.Popen:
     env = {**os.environ, **ENV, **extra}
     log = open(f"/tmp/test_{module.split('.')[0]}_{port}.log", "ab")
-    return subprocess.Popen([sys.executable, "-m", "uvicorn", module, "--port", str(port), "--log-level", "warning"],
+    return subprocess.Popen([sys.executable, "-m", "uvicorn", module, "--port", str(port), "--log-level", "warning",
+                             "--timeout-keep-alive", "30"],
                             cwd=ROOT, env=env, stdout=log, stderr=subprocess.STDOUT)
 
 
