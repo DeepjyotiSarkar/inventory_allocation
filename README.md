@@ -56,6 +56,20 @@ curl -s localhost:8080/stock/SKU-001                # per node: total / safety /
 curl -s localhost:8080/admin/invariants             # ledger vs counters, safety stock, order consistency
 ```
 
+### Try it in the browser (no curl needed)
+Open **http://localhost:8080/docs**, pick an endpoint, click **Try it out**, fill in **idempotency-key** (any new text
+per request), paste a body and click **Execute**. The result appears under **Server response**; the `x-replica`
+response header shows which replica served it.
+
+1. **POST /checkout**, key `order-1`, body `{"lines":[{"sku":"SKU-001","qty":1},{"sku":"SKU-002","qty":1}],"payment_token":"tok_ok"}` → **201 CONFIRMED** with its shipments.
+2. **GET /orders/{order_id}/events** and **/explain** with the returned `order_id` → the saga log and why each node was chosen.
+3. Same key `order-1` again → the identical response, no second order. `tok_decline` → 402; `tok_timeout_charged` → 202, then CONFIRMED a few seconds later; `"qty": 50` → 409.
+4. **GET /admin/invariants** → `"ok": true`.
+
+**Everything returns 409 OUT_OF_STOCK?** The harness sells all 970 sellable units, and the database volume keeps that
+state across restarts. Restock with **POST /admin/reset**, body `{"scenario":"flash_sale"}`, or start clean with
+`docker compose down -v && docker compose up -d`.
+
 ### Watch a crash get recovered (fault injection, `FAULT_INJECTION=1` in compose)
 ```bash
 # The replica that serves this kill -9s ITSELF right after the provider approves the charge
