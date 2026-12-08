@@ -19,15 +19,15 @@
     "online_sellable_units": 970
   },
   "run": {
-    "seconds": 100.93,
-    "checkouts_per_s": 49.5,
+    "seconds": 38.49,
+    "checkouts_per_s": 129.9,
     "status_codes": {
-      "201": 435,
-      "409": 4459,
-      "402": 73,
+      "201": 445,
+      "409": 4445,
+      "402": 77,
       "202": 33
     },
-    "invariant_samples_during_run": 21,
+    "invariant_samples_during_run": 10,
     "invariant_failures_during_run": 0
   },
   "settle_seconds": 0.0,
@@ -40,9 +40,9 @@
       "available": 250
     },
     "orders_by_state": {
-      "CONFIRMED": 458,
-      "OUT_OF_STOCK": 4459,
-      "PAYMENT_DECLINED": 73,
+      "CONFIRMED": 468,
+      "OUT_OF_STOCK": 4445,
+      "PAYMENT_DECLINED": 77,
       "PAYMENT_FAILED": 10
     },
     "open_sagas": 0,
@@ -57,8 +57,8 @@
     "provider_net_captured_minor": 309656700,
     "confirmed_revenue_minor": 309656700,
     "provider_by_status": {
-      "CHARGED": 458,
-      "DECLINED": 73,
+      "CHARGED": 468,
+      "DECLINED": 77,
       "VOIDED": 10
     },
     "charged_keys_equal_confirmed_orders": true
@@ -70,36 +70,34 @@
   },
   "allocation": {
     "orders_sampled": 400,
-    "greedy_split_rate": 0.4775,
-    "engine_split_rate": 0.325
+    "greedy_split_rate": 0.4575,
+    "engine_split_rate": 0.295
   },
   "replica_metrics": [
     {
       "replica": "api1",
       "counters": {
-        "checkouts_started": 4082,
-        "reservations_placed": 282,
-        "payment_approved": 221,
-        "orders_confirmed": 234,
-        "reserve_contention_retries": 155,
-        "payment_declined": 46,
-        "reservations_out_of_stock": 3800,
-        "orders_out_of_stock": 3800,
-        "payment_unknown": 15,
-        "orders_payment_declined": 46,
-        "reoptimise_applied": 6,
-        "reoptimise_aborted": 4,
-        "payment_reconcile_queries": 28,
-        "payment_voided": 8,
-        "orders_payment_failed": 8,
+        "checkouts_started": 3450,
+        "reservations_placed": 285,
+        "payment_approved": 231,
+        "orders_confirmed": 233,
+        "reserve_contention_retries": 78,
+        "payment_declined": 36,
+        "reservations_out_of_stock": 3165,
+        "orders_out_of_stock": 3165,
+        "orders_payment_declined": 36,
+        "reoptimise_aborted": 7,
+        "reoptimise_applied": 4,
+        "payment_unknown": 18,
+        "payment_reconcile_queries": 9,
         "idempotent_replays": 250
       },
       "timings": {
         "allocation_search_ms": {
-          "count": 4471,
-          "p50_ms": 0.008,
-          "p99_ms": 0.324,
-          "max_ms": 8.298
+          "count": 3761,
+          "p50_ms": 0.003,
+          "p99_ms": 0.11,
+          "max_ms": 1.996
         }
       }
     },
