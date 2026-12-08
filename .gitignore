@@ -4,4 +4,3 @@ __pycache__/
 .hypothesis/
 *.egg-info/
 .venv/
-harness_report*.json

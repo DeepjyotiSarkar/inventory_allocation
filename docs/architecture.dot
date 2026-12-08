@@ -1,0 +1,20 @@
+digraph G {
+  rankdir=LR; nodesep=0.25; ranksep=0.45;
+  node [shape=box, style="rounded,filled", fillcolor="#F4F6FA", color="#5B6B8C", fontname="Helvetica", fontsize=10];
+  edge [color="#5B6B8C", fontname="Helvetica", fontsize=8];
+  clients [label="Web / mobile\nstore POS\nharness", fillcolor="#FFFFFF"];
+  lb [label="nginx\nround-robin\nretries POST on\nother replica\n(idempotent)"];
+  subgraph cluster_r { label="2 stateless replicas (FastAPI, 1 process each)"; fontname="Helvetica"; fontsize=9; color="#9AA7C2"; style=dashed;
+    api [label="HTTP API\nIdempotency-Key on every write", fillcolor="#E8EEF9"];
+    saga [label="Saga engine\nlease + fencing epoch", fillcolor="#E8EEF9"];
+    alloc [label="Allocator\nbranch & bound\n(greedy-seeded, bounded)", fillcolor="#E8EEF9"];
+    bg [label="Background loops (every replica)\nexpiry sweeper · saga recovery\n= reconciler (SKIP LOCKED)", fillcolor="#E8EEF9"];
+  }
+  pg [label="PostgreSQL 16 (single source of truth)\nstock_shard  [CHECK reserved+sold <= total-safety]\nreservations · reservation_lines (hold ledger)\norders (= persisted saga) · allocation_lines\norder_events (outbox) · idempotency_keys", shape=cylinder, fillcolor="#FFF7E6", color="#B08A3E"];
+  pay [label="Payment provider (mock)\ncharge / query / void / refund\nkeyed by order_id\n15% decline, 5% timeout", fillcolor="#FDEDED", color="#B05B5B"];
+  clients -> lb -> api;
+  api -> saga; saga -> alloc [label="plan"]; api -> alloc [label="reserve"];
+  saga -> pay [label="charge (timeout 2s)"];
+  bg -> pay [label="query / void / refund"];
+  api -> pg [label="row locks on\n(sku,node,shard) only"]; saga -> pg; bg -> pg;
+}

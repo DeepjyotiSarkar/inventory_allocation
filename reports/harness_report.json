@@ -1,0 +1,123 @@
+{
+  "config": {
+    "targets": [
+      "http://api1:8000",
+      "http://api2:8000"
+    ],
+    "checkouts": 5000,
+    "concurrency": 400,
+    "replays": 500,
+    "kill": true,
+    "seed": 7
+  },
+  "seed": {
+    "nodes": 205,
+    "skus": 50,
+    "stock_cells": 350,
+    "shard_rows": 350,
+    "total_units": 1220,
+    "online_sellable_units": 970
+  },
+  "run": {
+    "seconds": 100.93,
+    "checkouts_per_s": 49.5,
+    "status_codes": {
+      "201": 435,
+      "409": 4459,
+      "402": 73,
+      "202": 33
+    },
+    "invariant_samples_during_run": 21,
+    "invariant_failures_during_run": 0
+  },
+  "settle_seconds": 0.0,
+  "invariants": {
+    "ok": true,
+    "totals": {
+      "total": 1220,
+      "reserved": 0,
+      "sold": 970,
+      "available": 250
+    },
+    "orders_by_state": {
+      "CONFIRMED": 458,
+      "OUT_OF_STOCK": 4459,
+      "PAYMENT_DECLINED": 73,
+      "PAYMENT_FAILED": 10
+    },
+    "open_sagas": 0,
+    "confirmed_revenue_minor": 309656700,
+    "violations": {
+      "stock_cells": [],
+      "orders": [],
+      "allocation_vs_reservation": []
+    }
+  },
+  "money": {
+    "provider_net_captured_minor": 309656700,
+    "confirmed_revenue_minor": 309656700,
+    "provider_by_status": {
+      "CHARGED": 458,
+      "DECLINED": 73,
+      "VOIDED": 10
+    },
+    "charged_keys_equal_confirmed_orders": true
+  },
+  "replays": {
+    "replayed": 500,
+    "mismatched_responses": 0,
+    "new_orders_created": 0
+  },
+  "allocation": {
+    "orders_sampled": 400,
+    "greedy_split_rate": 0.4775,
+    "engine_split_rate": 0.325
+  },
+  "replica_metrics": [
+    {
+      "replica": "api1",
+      "counters": {
+        "checkouts_started": 4082,
+        "reservations_placed": 282,
+        "payment_approved": 221,
+        "orders_confirmed": 234,
+        "reserve_contention_retries": 155,
+        "payment_declined": 46,
+        "reservations_out_of_stock": 3800,
+        "orders_out_of_stock": 3800,
+        "payment_unknown": 15,
+        "orders_payment_declined": 46,
+        "reoptimise_applied": 6,
+        "reoptimise_aborted": 4,
+        "payment_reconcile_queries": 28,
+        "payment_voided": 8,
+        "orders_payment_failed": 8,
+        "idempotent_replays": 250
+      },
+      "timings": {
+        "allocation_search_ms": {
+          "count": 4471,
+          "p50_ms": 0.008,
+          "p99_ms": 0.324,
+          "max_ms": 8.298
+        }
+      }
+    },
+    {
+      "replica": "api2",
+      "counters": {
+        "idempotent_replays": 250
+      },
+      "timings": {}
+    }
+  ],
+  "verdict": {
+    "invariants_ok": true,
+    "reserved_zero_after_settle": true,
+    "no_open_sagas": true,
+    "money_adds_up": true,
+    "replays_identical": true,
+    "beats_greedy": true,
+    "PASS": true
+  }
+}
